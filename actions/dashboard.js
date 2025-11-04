@@ -1,72 +1,83 @@
-"use server"
+"use server";
 
 import { auth } from "@clerk/nextjs/server";
 import { db } from "@/lib/prisma";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 
-
+// Initialize Gemini model
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-const model = genAI.getGenerativeModel({
-    model: "gemini-1.5-flash",
-});
-export const generateAIInsights= async (industry)=>{
 
+const model = genAI.getGenerativeModel({
+  model: "gemini-2.5-flash",
+});
+
+// Function to generate AI insights using Gemini
+export const generateAIInsights = async (industry) => {
   const prompt = `
-          Analyze the current state of the ${industry} industry and provide insights in ONLY the following JSON format without any additional notes or explanations:
-          {
-            "salaryRanges": [
-              { "role": "string", "min": number, "max": number, "median": number, "location": "string" }
-            ],
-            "growthRate": number,
-            "demandLevel": "HIGH" | "MEDIUM" | "LOW",
-            "topSkills": ["skill1", "skill2"],
-            "marketOutlook": "POSITIVE" | "NEUTRAL" | "NEGATIVE",
-            "keyTrends": ["trend1", "trend2"],
-            "recommendedSkills": ["skill1", "skill2"]
-          }
-          
-          IMPORTANT: Return ONLY the JSON. No additional text, notes, or markdown formatting.
-          Include at least 5 common roles for salary ranges.
-          Growth rate should be a percentage.
-          Include at least 5 skills and trends.
-        `;
+    Analyze the current state of the ${industry} industry and provide insights in ONLY the following JSON format without any additional notes or explanations:
+    {
+      "salaryRanges": [
+        { "role": "string", "min": number, "max": number, "median": number, "location": "string" }
+      ],
+      "growthRate": number,
+      "demandLevel": "HIGH" | "MEDIUM" | "LOW",
+      "topSkills": ["skill1", "skill2"],
+      "marketOutlook": "POSITIVE" | "NEUTRAL" | "NEGATIVE",
+      "keyTrends": ["trend1", "trend2"],
+      "recommendedSkills": ["skill1", "skill2"]
+    }
+
+    IMPORTANT: Return ONLY the JSON. No additional text, notes, or markdown formatting.
+    Include at least 5 common roles for salary ranges.
+    Growth rate should be a percentage.
+    Include at least 5 skills and trends.
+  `;
 
   const result = await model.generateContent(prompt);
   const response = result.response;
   const text = response.text();
+
+  // Clean output
   const cleanedText = text.replace(/```(?:json)?\n?/g, "").trim();
 
-  return JSON.parse(cleanedText);
+  try {
+    return JSON.parse(cleanedText);
+  } catch (error) {
+    console.error("❌ Failed to parse AI response:", cleanedText);
+    throw new Error("AI returned invalid JSON format.");
+  }
 };
 
+// Main function to fetch or generate industry insights
+export async function getIndustryInsights() {
+  const { userId } = await auth();
+  if (!userId) throw new Error("Unauthorized user.");
 
-export async function getIndustryInsights(){
-    const{userId}= await auth();
-    if(!userId) throw new Error("Unauthorized");
-    
-    
-      const user = await db.user.findUnique({
-        where:{
-          clerkUserId: userId,
-        },
-        include:{
-            industryInsight: true,
-        },
-      });
-      if(!user) throw new Error("User not found");
-      
-      if(!user.industryInsight){
-        const insights=await generateAIInsights(user.industry);
-        const industryInsight = await db.industryInsight.create({
-            data:{
-                industry : user.industry,
-                ...insights,
-                nextUpdate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-            },
-        });
-        return industryInsight;
+  // Fetch the user from database
+  const user = await db.user.findUnique({
+    where: { clerkUserId: userId },
+    include: { industryInsight: true },
+  });
 
-      }
-      return user.industryInsight;
+  if (!user) throw new Error("User not found.");
 
+  const industryName = user.industry || "General";
+
+  // ✅ Use upsert to avoid duplicate industry creation
+  const insights = await generateAIInsights(industryName);
+
+  const industryInsight = await db.industryInsight.upsert({
+    where: { industry: industryName },
+    update: {
+      ...insights,
+      nextUpdate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    },
+    create: {
+      industry: industryName,
+      ...insights,
+      nextUpdate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    },
+  });
+
+  return industryInsight;
 }

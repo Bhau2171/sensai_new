@@ -21,11 +21,11 @@ const Header = async() => {
       <nav className="container mx-auto px-4 h-16 flex items-center justify-between">
         <Link href="/">
           <Image
-            src={"/logo.png"}
-            alt="Sensai Logo"
-            width={200}
+            src={"/genie.png"}
+            alt="Genie"
+            width={70}
             height={60}
-            className="h-12 py-1 w-auto object-contain"
+            className="w-[70px] h-[60px] object-contain "
           />
         </Link>
         <div className="flex items-center space-x-2 md:space-x-4">
@@ -40,7 +40,7 @@ const Header = async() => {
             </Link>
             
             <DropdownMenu>
-            <DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild>
                 <Button>
                 < StarsIcon className="h-4 w-4" />
                 <span className="hidden md:block cursor-pointer">Growth Tools</span>
